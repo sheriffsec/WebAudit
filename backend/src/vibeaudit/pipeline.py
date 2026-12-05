@@ -228,7 +228,8 @@ def _tool_run(
             records = []
         else:
             records = wrapper.parse(raw_data)
-            if raw_data and not records and name != "nikto":
+            valid_empty_nmap_result = isinstance(wrapper, Nmap) and wrapper.has_complete_output(raw_data)
+            if raw_data and not records and name != "nikto" and not valid_empty_nmap_result:
                 status.status, status.reason = "failed", f"{name} output could not be parsed."
                 records = []
             else:

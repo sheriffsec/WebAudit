@@ -42,11 +42,11 @@ def render_text_report(run: ScanRun) -> str:
     )
     if gemini_count:
         ai_note = (
-            f"Gemini AI generated {gemini_count} of {len(run.findings)} finding explanations. "
-            "Scan evidence and severity come from VibeAudit checks."
+            f"Gemini AI generated explanations for {gemini_count} of {len(run.findings)} findings. "
+            "VibeAudit checks determine evidence and severity."
         )
     else:
-        ai_note = "Gemini AI did not generate explanations for this report; it uses VibeAudit scan results and built-in guidance."
+        ai_note = "Gemini AI did not generate explanations; built-in guidance is shown."
 
     lines = [
         "VibeAudit scan report",
@@ -57,7 +57,7 @@ def render_text_report(run: ScanRun) -> str:
         f"Scan level: {run.level}",
         f"Started: {run.started_at.isoformat()}",
         f"Finished: {run.finished_at.isoformat() if run.finished_at else 'Not finished'}",
-        f"AI assistance: {ai_note}",
+        f"AI attribution: {ai_note}",
         "",
         "Summary",
         "-------",
@@ -70,7 +70,7 @@ def render_text_report(run: ScanRun) -> str:
         detail = f" — {text(tool.reason)}" if tool.reason else ""
         lines.append(f"{text(tool.name)}: {text(tool.status)}{detail}")
 
-    lines.extend(["", "Findings", "--------"])
+    lines.extend(["", f"Findings ({len(run.findings)})", "-------------"])
     if not run.findings:
         lines.append("No findings were recorded by the checks that ran.")
     for index, finding in enumerate(run.findings, start=1):
@@ -79,22 +79,15 @@ def render_text_report(run: ScanRun) -> str:
         lines.extend([
             "",
             f"{index}. [{finding.severity.upper()}] {title}",
-            f"Type: {text(finding.finding_type)}",
-            f"URL: {text(finding.url)}",
-            f"Tools: {text(', '.join(finding.tools))}",
-            f"Evidence: {text(finding.evidence_masked)}",
+            f"   Location: {text(finding.url)} | Check: {text(', '.join(finding.tools))}",
+            f"   Evidence: {text(finding.evidence_masked)}",
         ])
-        for key, label in (
-            ("what_is_wrong", "What was found"),
-            ("why_it_matters", "Why it matters"),
-            ("source", "Explanation source"),
-        ):
-            if explanation.get(key):
-                lines.append(f"{label}: {text(explanation[key])}")
+        if explanation.get("why_it_matters"):
+            lines.append(f"   Why it matters: {text(explanation['why_it_matters'])}")
         fix_steps = explanation.get("fix_steps")
         if isinstance(fix_steps, list) and fix_steps:
-            lines.append("Suggested steps:")
-            lines.extend(f"- {text(step)}" for step in fix_steps)
+            lines.append("   Suggested fixes:")
+            lines.extend(f"   - {text(step)}" for step in fix_steps)
 
     services = [item for item in run.observations if item.get("kind") == "service"]
     if services:

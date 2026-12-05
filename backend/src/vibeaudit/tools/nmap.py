@@ -44,3 +44,10 @@ class Nmap(ToolWrapper):
                 "tunnel": service.get("tunnel", "") if service is not None else "",
             })
         return records
+
+    def has_complete_output(self, output: str | bytes) -> bool:
+        try:
+            root = ET.fromstring(output)
+        except (ET.ParseError, TypeError, ValueError):
+            return False
+        return root.tag == "nmaprun" and root.find("runstats") is not None

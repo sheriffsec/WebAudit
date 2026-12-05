@@ -182,6 +182,8 @@ def test_text_report_includes_gemini_attribution_and_masked_evidence():
     }
 
     rendered = render_text_report(run)
-    assert "Gemini AI generated 1 of 1 finding explanations" in rendered
+    assert "Gemini AI generated explanations for 1 of 1 findings" in rendered
     assert "Example explanation" in rendered
+    assert "Location: https://example.test/ | Check: fixture" in rendered
+    assert "Type:" not in rendered
     assert "sk-123456789012345678901234" not in rendered

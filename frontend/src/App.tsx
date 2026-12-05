@@ -203,7 +203,33 @@ function App() {
         {run && !runId && <Report run={run} counts={{ highCount, mediumCount, lowCount }} onNew={() => { setRun(null); setPage("scan"); }} />}
       </>}
 
-      {page === "history" && <section className="card"><h2>Previous scans</h2>{history.length === 0 ? <p className="muted">No scans yet. Start one to create your first report.</p> : <div className="history-list">{history.map((item) => <button className="history-row" key={item.id} onClick={async () => { try { const response = await getJson<{ run: Run }>(`/api/scans/${encodeURIComponent(item.id)}`); setRun(response.run); setRunId(""); setPage("report"); } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not open report."); } }}><span><strong>{item.target_url}</strong><small>{new Date(item.started_at).toLocaleString()}</small></span><span className={`status-chip ${item.status}`}>{item.status}</span><span>{item.findings?.length || 0} findings</span></button>)}</div>}</section>}
+      {page === "history" && <section className="card history-card">
+        <div className="report-section-heading">
+          <div><h2>Recent scans</h2><p className="muted">Select a scan to reopen its report.</p></div>
+          <span className="count-inline">{history.length} saved</span>
+        </div>
+        {history.length === 0
+          ? <div className="history-empty"><p>No saved scans yet.</p><button className="button primary" onClick={() => setPage("scan")}>Start a scan</button></div>
+          : <div className="history-list">{history.map((item) => <button className="history-row" key={item.id} onClick={async () => {
+            try {
+              const response = await getJson<{ run: Run }>(`/api/scans/${encodeURIComponent(item.id)}`);
+              setRun(response.run);
+              setRunId("");
+              setPage("report");
+            } catch (reason) {
+              setError(reason instanceof Error ? reason.message : "Could not open report.");
+            }
+          }}>
+            <span className="history-main">
+              <strong>{item.target_url}</strong>
+              <span className="history-meta"><time dateTime={item.started_at}>{new Date(item.started_at).toLocaleString()}</time><span>Level {item.level}</span></span>
+            </span>
+            <span className="history-side">
+              <span className={`status-chip ${item.status}`}>{item.status}</span>
+              <span className="history-findings">{item.findings?.length || 0} findings</span>
+            </span>
+          </button>)}</div>}
+      </section>}
       <footer className="footer-note">A clean report does not prove a site is safe. Scan only websites you own or have permission to test.</footer>
     </main>
   </div>;
@@ -317,10 +343,10 @@ function Report({ run, counts, onNew }: { run: Run; counts: { highCount: number;
       : `${findings.length} findings recorded; none rated high or critical. Review the informational items and verify the evidence.`;
   const geminiExplanationCount = Object.values(run.ai_explanations || {}).filter((explanation) => explanation.source === "Gemini").length;
   const aiNoteText = geminiExplanationCount > 0
-    ? `Gemini AI explained ${geminiExplanationCount} of ${findings.length} findings; checks determine evidence and severity.`
+    ? <><strong>Gemini AI generated</strong> explanations for {geminiExplanationCount} of {findings.length} findings; VibeAudit checks determine evidence and severity.</>
     : findings.length > 0
-      ? "Gemini AI did not generate explanations; built-in guidance is shown. Checks determine evidence and severity."
-      : "No findings needed AI explanations. Scan results come from VibeAudit checks.";
+      ? <><strong>Gemini AI</strong> did not generate explanations; built-in guidance is shown.</>
+      : <><strong>Gemini AI</strong> did not generate explanations. Scan results come from VibeAudit checks.</>;
   const services = run.observations?.filter((item) => item.kind === "service") || [];
   const softwareVersions = (run.observations?.filter((item) => item.kind === "software_version") || []) as unknown as SoftwareVersion[];
   const olderVersionGroups = new Map<string, { item: SoftwareVersion; ports: Set<string> }>();
@@ -353,7 +379,7 @@ function Report({ run, counts, onNew }: { run: Run; counts: { highCount: number;
         <div className="count-grid"><div className="count high"><strong>{counts.highCount}</strong><span>High / critical</span></div><div className="count medium"><strong>{counts.mediumCount}</strong><span>Medium</span></div><div className="count low"><strong>{counts.lowCount}</strong><span>Low / info</span></div></div>
       </div>
       {olderVersions.length > 0 && <section className="version-notice" aria-labelledby="version-notice-title">
-        <h3 id="version-notice-title">Versions older than checked upstream releases</h3>
+        <h3 id="version-notice-title">Older than upstream reference</h3>
         <ul className="version-notice-list">{olderVersions.map(({ item, ports }) => <li key={`${item.product}-${item.detected_version}-${item.latest_version}`}>
           <div className="version-notice-copy">
             <strong>{item.product} {item.detected_version}</strong>
@@ -361,7 +387,7 @@ function Report({ run, counts, onNew }: { run: Run; counts: { highCount: number;
           </div>
           <a href={item.source_url} target="_blank" rel="noreferrer">Release notes</a>
         </li>)}</ul>
-        <p>Informational comparison only: distribution backports and vendor support were not checked, so this does not confirm a vulnerability.</p>
+        <p>Informational only; vendor support and distribution backports may differ. This is not proof of a vulnerability.</p>
       </section>}
       {attentionTools.length > 0 && <div className="report-attention" aria-label="Scan notes">
         {attentionTools.map((tool) => <div className="report-attention-row" key={tool.name} role="status">
@@ -462,17 +488,17 @@ function FindingCard({ finding, explanation }: { finding: Finding; explanation?:
     ? finding.evidence_masked
     : explanation?.what_is_wrong || finding.title;
   const whyItMatters = isVersionComparison
-    ? "This is an upstream version comparison, not a confirmed vulnerability. Vendor support and distribution backports were not checked."
+    ? "Upstream comparison only; vendor support and distribution backports were not checked."
     : explanation?.why_it_matters || "Review the evidence and confirm whether this affects your site.";
   return <article className="finding-card">
     <div className="finding-heading"><div><span className={`severity ${finding.severity}`}>{finding.severity}</span><h3>{title}</h3></div><span className="source-label">{explanation?.source || finding.tools.join(", ")}</span></div>
-    <p><strong>{isVersionComparison ? "Version comparison:" : "What we found:"}</strong> {whatWasFound}</p>
-    <p><strong>Why it matters:</strong> {whyItMatters}</p>
     <details className="finding-more">
-      <summary>Evidence and repair steps</summary>
+      <summary>Details and suggested fixes</summary>
       <div className="finding-more-content">
-        <p>{finding.evidence_masked || "No extra evidence was saved."}</p>
-        <p>Path: <code>{finding.url}</code> · Tool: {finding.tools.join(", ")}</p>
+        {!isVersionComparison && <p><strong>What we found:</strong> {whatWasFound}</p>}
+        <p><strong>Why it matters:</strong> {whyItMatters}</p>
+        <p><strong>Evidence:</strong> {finding.evidence_masked || "No extra evidence was saved."}</p>
+        <p>Location: <code>{finding.url}</code> · Check: {finding.tools.join(", ")}</p>
         {explanation && <><h4>How to fix it</h4><ol>{explanation.fix_steps.map((step, index) => <li key={index}>{step}</li>)}</ol><div className="prompt-box"><div className="section-title"><strong>Copy this fix prompt</strong><button className="text-button" onClick={() => void navigator.clipboard?.writeText(explanation.fix_prompt)}>Copy</button></div><p>{explanation.fix_prompt}</p></div><p className="hint">About {explanation.minutes_to_fix} minutes · Check: {explanation.check_it_worked}</p></>}
       </div>
     </details>

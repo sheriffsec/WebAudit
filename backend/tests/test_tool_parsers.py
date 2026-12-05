@@ -2,7 +2,8 @@ from pathlib import Path
 
 from vibeaudit.scope import ScopeTarget
 from vibeaudit.models import ScanRun
-from vibeaudit.pipeline import _add_tool_results
+from vibeaudit.pipeline import _add_tool_results, _tool_run
+from vibeaudit.runner import ProcessResult
 from vibeaudit.settings import load_settings
 from vibeaudit.tools.ffuf import Ffuf
 from vibeaudit.tools.nikto import Nikto
@@ -21,6 +22,24 @@ def test_nmap_parses_open_ports_and_versions_only():
     assert records[0]["version"] == "1.24.0"
     assert "--version-light" in Nmap().build_command(LAB, Path("unused"), 60)
     assert "-oX" in Nmap().build_command(LAB, Path("unused"), 60)
+
+
+def test_valid_nmap_output_with_no_open_ports_is_not_a_parse_failure(tmp_path, monkeypatch):
+    output = b'<?xml version="1.0"?><nmaprun><host><status state="up"/><ports/></host><runstats/></nmaprun>'
+    monkeypatch.setattr(Nmap, "is_available", lambda _self: True)
+    monkeypatch.setattr(
+        "vibeaudit.pipeline.run_tool",
+        lambda *_args, **_kwargs: ProcessResult(("nmap",), 0, output, b""),
+    )
+    settings = {
+        "defaults": {"max_output_bytes": 4096, "request_timeout_seconds": 8, "tool_timeout_seconds": 30},
+        "tool_timeouts": {"nmap": 75},
+    }
+
+    status, records, _raw_data = _tool_run("nmap", LAB, tmp_path, settings, None)
+
+    assert status.status == "done"
+    assert records == []
 
 
 def test_nmap_runner_timeout_allows_its_host_timeout_to_finish():
