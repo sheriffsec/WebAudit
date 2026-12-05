@@ -96,6 +96,18 @@ def _fallback(finding: Finding) -> dict[str, object]:
         "outdated_software_version": ("Nikto flagged a software version as older", "Nikto's installed checks say the detected version may be outdated. Verify against the vendor before updating."),
     }
     headline, wrong = labels.get(finding.finding_type, ("A security check needs review", finding.title))
+    if finding.finding_type == "open_remote_access_port":
+        return {
+            "headline": headline,
+            "what_is_wrong": wrong,
+            "why_it_matters": "An open port alone does not prove a vulnerability. Confirm the remote-access service is expected and restrict access if it is not needed.",
+            "fix_steps": ["Confirm this remote-access service should be reachable.", "If it is unnecessary, close the port or restrict it to trusted networks."],
+            "fix_prompt": f"Review the exposed remote-access service in '{finding.title}'. Confirm it is required, then restrict access if it is not.",
+            "minutes_to_fix": 10,
+            "is_urgent": False,
+            "check_it_worked": "Run the same scan again and confirm the port is no longer publicly reachable if it should be closed.",
+            "source": "Built-in fallback",
+        }
     return {
         "headline": headline,
         "what_is_wrong": wrong,
@@ -146,6 +158,9 @@ def explain_finding(
     enabled: bool = True,
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, object]:
+    if finding.finding_type == "open_remote_access_port":
+        return _fallback(finding)
+
     settings = load_ai_settings()
     provider = settings.get("AI_PROVIDER", "").strip().lower()
     if not provider and settings.get("AI_API_KEY"):

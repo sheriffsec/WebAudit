@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 Severity = Literal["critical", "high", "medium", "low", "info"]
@@ -34,6 +34,12 @@ class Finding(BaseModel):
     raw_ref: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
 
+    @model_validator(mode="after")
+    def open_remote_access_port_is_informational(self) -> "Finding":
+        if self.finding_type == "open_remote_access_port":
+            self.severity = "info"
+        return self
+
 
 class ToolStatus(BaseModel):
     name: str
@@ -60,3 +66,13 @@ class ScanRun(BaseModel):
     observations: list[dict[str, object]] = Field(default_factory=list)
     ai_explanations: dict[str, dict[str, object]] = Field(default_factory=dict)
     summary: str | None = None
+
+    @model_validator(mode="after")
+    def refresh_open_port_summary(self) -> "ScanRun":
+        if self.summary and any(item.finding_type == "open_remote_access_port" for item in self.findings):
+            high_count = sum(item.severity in {"critical", "high"} for item in self.findings)
+            self.summary = (
+                f"The scan recorded {len(self.findings)} findings. "
+                f"{high_count} are high or critical; start with those, then review the evidence and fixes below."
+            )
+        return self

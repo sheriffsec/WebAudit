@@ -15,7 +15,7 @@ npm run dev
 
 Open **http://127.0.0.1:5173**. The first start prepares a Python virtual environment and installs the pinned backend packages. The launcher then starts the local demo site, FastAPI, and the React development server. The backend creates and initializes the SQLite database automatically in `backend/data/`; SQLite does not need a separate server process. Press **Ctrl+C** to stop all services.
 
-The launcher stops the other services if one fails to start or exits unexpectedly. If a port is already in use, close the other local app using that port and run `npm run dev` again.
+The launcher reuses VibeAudit services that are already listening, so a previous local demo does not block a restart. It never stops an unrelated process; if a port belongs to another app, close that app and retry. The launcher stops services it started if one fails or exits unexpectedly.
 
 ## Demo account
 
@@ -26,7 +26,7 @@ You can also sign up for a local account. Passwords are stored as hashes. Accoun
 
 ## Try a demo scan
 
-The only configured target is **Local Nginx + metrics demo** at `http://127.0.0.1:3000`. It is a small local Python fixture, not an actual Nginx server. It demonstrates a fake old-version banner, weak security headers, a fake `.env`, a fake JavaScript key, and a public Prometheus-style `/metrics` page. All demo values are fake.
+The configured targets are **Local Nginx + metrics demo** at `http://127.0.0.1:3000` and the explicitly authorized owned site `https://connectxeo.com`. The local demo is a small Python fixture, not an actual Nginx server. It demonstrates a fake old-version banner, weak security headers, a fake `.env`, a fake JavaScript key, and a public Prometheus-style `/metrics` page. All demo values are fake. The owned site is limited to Level 2 and requires typing `connectxeo.com` each time.
 
 The moderate scan runs checks one at a time:
 
@@ -42,16 +42,16 @@ The estimate is **3–5 minutes**. Actual time depends on tool availability, the
 
 ## Optional Gemini setup
 
-Copy `.env.example` to `.env` and set `AI_PROVIDER`, `AI_MODEL`, and `AI_API_KEY`. Never commit `.env` or paste the key into source files. VibeAudit sends Gemini only masked finding data and normalized software/version labels, not raw pages or complete tool output. The key is not shown in the app, reports, or logs. If Gemini is unavailable, local fallback explanations are used.
+Set `AI_PROVIDER`, `AI_MODEL`, and `AI_API_KEY` in `.env`. `GEMINI_API_KEY` is also accepted for existing Gemini setups. Never commit `.env` or paste the key into source files. VibeAudit sends Gemini only masked finding data and normalized software/version labels, not raw pages or complete tool output. The key is not shown in the app, reports, or logs. If Gemini is unavailable, local fallback explanations are used.
 
 Gemini explanations use Google's `generateContent` API. The optional vulnerability lookup uses Gemini's Google Search grounding and displays only citation links returned by the API from trusted project, CVE, or vendor security domains.
 
 ## Safety limits
 
 - The server binds to loopback only.
-- Scans are restricted to targets in `backend/config/scope.yaml`; the included development scope is localhost only.
+- Scans are restricted to exact targets in `backend/config/scope.yaml`; unknown URLs are refused. Owned targets require the permission checkbox and typed domain confirmation for every scan.
 - The scan form asks for permission confirmation, and the API checks the allow-list independently.
-- Do not add a public target to the development scope. Use this demo until a reviewed authorized-scope workflow is implemented.
+- Public scans can send requests to the configured host. Only scan systems you own or have written permission to test. In development, a public target must be individually marked `allow_public: true` in `scope.yaml`; the included owned target is limited to Level 2 and Level 3 remains disabled.
 - Nmap, FFUF, and Nikto run sequentially with time limits and output caps. You can stop a running scan in the app.
 - Discovered names are informational and are never added to scan scope.
 - The app does not test business logic, social engineering, denial of service, third-party services, or the source repository.

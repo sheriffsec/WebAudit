@@ -4,11 +4,12 @@ Work phases in order. Check a task only after its implementation and required te
 
 ## MVP steering from Husnain (current priority)
 
-The user asked for a small, usable first delivery before expanding the original phase plan. Keep the React frontend, Python/FastAPI backend, and SQLite database together in `vibeaudit/`. Run `npm install` / `npm run dev` from that folder. Keep `.env`, `.venv`, generated databases, and `AGENTS.md` out of Git. Scan only the configured localhost demo while developing. Do not push to a remote.
+The user asked for a small, usable first delivery before expanding the original phase plan. Keep the React frontend, Python/FastAPI backend, and SQLite database together in `vibeaudit/`. Run `npm install` / `npm run dev` from that folder. Keep `.env`, `.venv`, generated databases, and `AGENTS.md` out of Git. Scan only exact targets in `scope.yaml`; a public target must be individually approved, marked `allow_public`, and require typed domain confirmation. Do not push to a remote.
 
 - [x] Place the runnable app in `vibeaudit/` with separate `backend/` and `frontend/` folders.
 - [x] Add local sign-up, login, logout, and a seeded demo account backed by SQLite.
-- [x] Add a target form and permission confirmation; only the configured loopback demo can scan.
+- [x] Add a target form and permission confirmation; scans require an exact allow-listed target, and public targets require the per-target allow flag plus typed domain confirmation.
+- [x] Add the user's specifically authorized HTTPS site as an owned Level 2 target; keep other public hosts blocked unless individually enabled in scope.
 - [x] Run the selected moderate tools sequentially, starting with Nmap; skip Subfinder for localhost.
 - [x] Show ports/services, NGINX and OpenSSH version comparisons, discovered paths, security headers, and Nikto results.
 - [x] Add Gemini explanations for masked evidence and optional cited CVE research using Google Search grounding. Treat results as leads, not proof of vulnerability.
@@ -27,7 +28,7 @@ The user asked for a small, usable first delivery before expanding the original 
 - [x] Implement the Finding model with all requested fields.
 - [x] Implement the ScanRun model.
 - [x] Implement the ToolStatus model.
-- [x] Add `config/scope.yaml` with the local NGINX/metrics demo as the only loopback target.
+- [x] Add `config/scope.yaml` with the local NGINX/metrics demo and an exact, explicitly authorized owned HTTPS target.
 - [x] Implement strict scope loading and validation in `scope.py`.
 - [x] Implement target, level, owned-target, and deep-scan safety gates and typed confirmations.
 - [x] Implement `runner.py`, including timeouts, output limits, cancellation, and process-group handling.

@@ -297,7 +297,7 @@ def _add_tool_results(run: ScanRun, tool_name: str, records: list[dict[str, obje
                     tools=["nmap"],
                     finding_type="open_remote_access_port",
                     title=f"Remote-access port {port}/{protocol} is open.",
-                    severity="info" if run.target_url.startswith("http://127.0.0.1") or "localhost" in run.target_url else "high",
+                    severity="info",
                     url=run.target_url,
                     evidence_masked=mask_text(detail or f"Port {port}/{protocol} is open.")[:300],
                     attack_techniques=["T1133 External Remote Services"],
@@ -324,6 +324,25 @@ def _add_tool_results(run: ScanRun, tool_name: str, records: list[dict[str, obje
                 evidence_masked=message,
                 level=run.level,
             ))
+
+
+def _gemini_skip_reason(settings: dict[str, str], *, enabled: bool, stopped: bool) -> str:
+    if stopped:
+        return "Scan stopped before Gemini explanations were ready; built-in explanations are shown."
+    if not enabled:
+        return "Gemini explanations were turned off for this scan; built-in explanations are shown."
+
+    missing: list[str] = []
+    if not settings.get("AI_API_KEY", "").strip():
+        missing.append("AI_API_KEY")
+    if not settings.get("AI_MODEL", "").strip():
+        missing.append("AI_MODEL")
+    provider = settings.get("AI_PROVIDER", "gemini").strip().lower()
+    if provider not in {"", "gemini"}:
+        missing.append("AI_PROVIDER=gemini")
+    if missing:
+        return f"Gemini is not configured: set {', '.join(missing)} in .env; built-in explanations are shown."
+    return "Gemini could not respond; built-in explanations are shown."
 
 
 def scan_target(
@@ -468,7 +487,8 @@ def scan_target(
     ai_status = _set_status(run, "gemini", "running")
     _save_progress(store, run, progress_callback)
     ai_config = load_ai_settings()
-    ai_ready = bool(ai_config.get("AI_API_KEY") and ai_config.get("AI_MODEL") and (ai_config.get("AI_PROVIDER", "gemini").lower() in {"", "gemini"}))
+    provider = ai_config.get("AI_PROVIDER", "gemini").strip().lower()
+    ai_ready = bool(ai_config.get("AI_API_KEY", "").strip() and ai_config.get("AI_MODEL", "").strip() and provider in {"", "gemini"})
     if ai_enabled and ai_ready and not (cancel_event is not None and cancel_event.is_set()):
         run = add_run_explanations(run, enabled=True)
         research_run_versions(run, enabled=version_research_enabled)
@@ -478,8 +498,12 @@ def scan_target(
             ai_status.status, ai_status.reason = "skipped", "Gemini could not respond; built-in explanations are shown."
     else:
         run = add_run_explanations(run, enabled=False)
-        reason = "Scan stopped before explanations were ready." if cancel_event is not None and cancel_event.is_set() else "Gemini is not configured; built-in explanations are shown."
-        ai_status.status, ai_status.reason = "skipped", reason
+        ai_status.status = "skipped"
+        ai_status.reason = _gemini_skip_reason(
+            ai_config,
+            enabled=ai_enabled,
+            stopped=cancel_event is not None and cancel_event.is_set(),
+        )
     ai_status.finished_at = utc_now()
     _save_progress(store, run, progress_callback)
 

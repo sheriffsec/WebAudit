@@ -4,3 +4,9 @@ targets:
     type: lab
     max_level: 2
     allow_deep: false
+  - name: connectxeo-owned-site
+    url: https://connectxeo.com
+    type: owned
+    max_level: 2
+    allow_deep: false
+    allow_public: true

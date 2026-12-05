@@ -31,6 +31,7 @@ class DemoHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-VibeAudit-Demo", "local-nginx-metrics-demo")
         self.end_headers()
         self.wfile.write(body)
 

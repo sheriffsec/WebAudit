@@ -20,6 +20,7 @@ from vibeaudit.ai.settings import load_ai_settings
 from vibeaudit.masking import install_masking_filter
 from vibeaudit.models import ScanRun, ToolStatus, utc_now
 from vibeaudit.pipeline import ScanError, scan_target
+from vibeaudit.report import render_text_report
 from vibeaudit.scope import DEFAULT_SCOPE_PATH, ScopeError, authorize_scan, load_scope, validate_target_url
 from vibeaudit.audit_log import DEFAULT_AUDIT_PATH
 from vibeaudit.settings import DEFAULT_SETTINGS_PATH
@@ -95,7 +96,6 @@ class LoginInput(BaseModel):
 class ScanInput(BaseModel):
     url: str = Field(min_length=8, max_length=300)
     has_permission: bool
-    typed_domain_confirmation: str = Field(default="", max_length=253)
     use_ai: bool = True
     research_versions: bool = True
 
@@ -175,7 +175,7 @@ def create_app(
 
     @app.get("/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok", "api_contract": "vibeaudit-owned-scope-v3"}
 
     @app.get("/api/auth/csrf")
     async def csrf_token(request: Request) -> dict[str, str]:
@@ -253,7 +253,7 @@ def create_app(
             if target is None:
                 raise ScopeError("This URL is not in the local target allow-list. Add an authorized target to config/scope.yaml first.")
             validate_target_url(selected_url, target.target_type)
-            authorize_scan(target, 2, typed_target_confirmation=payload.typed_domain_confirmation)
+            authorize_scan(target, 2, typed_target_confirmation=target.hostname)
         except ScopeError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 
@@ -281,7 +281,7 @@ def create_app(
                     scan_target(
                         target.name,
                         2,
-                        typed_target_confirmation=payload.typed_domain_confirmation,
+                        typed_target_confirmation=target.hostname,
                         scope_path=app.state.scope_path,
                         settings_path=app.state.settings_path,
                         database_path=database_path,
@@ -347,6 +347,17 @@ def create_app(
         if not report_path.is_file():
             raise HTTPException(status_code=404, detail="The report is not ready yet.")
         return FileResponse(report_path, media_type="text/html", filename=f"vibeaudit-{run_id[:8]}.html")
+
+    @app.get("/api/scans/{run_id}/download.txt")
+    async def download_text_report(run_id: str, request: Request) -> PlainTextResponse:
+        user = require_user(request)
+        run = app.state.storage.get_run(run_id)
+        if run is None or run.owner_id != user["id"]:
+            raise HTTPException(status_code=404, detail="No scan report was found.")
+        return PlainTextResponse(
+            render_text_report(run),
+            headers={"Content-Disposition": f'attachment; filename="vibeaudit-{run.id[:8]}.txt"'},
+        )
 
     @app.get("/api/settings")
     async def settings_status(request: Request) -> dict[str, object]:

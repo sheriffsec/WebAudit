@@ -27,6 +27,7 @@ class ScopeTarget:
     target_type: str
     max_level: int
     allow_deep: bool
+    allow_public: bool = False
 
     @property
     def hostname(self) -> str:
@@ -98,12 +99,15 @@ def load_scope(path: Path = DEFAULT_SCOPE_PATH) -> dict[str, ScopeTarget]:
                 raise ScopeError("Target max_level must be an integer.")
             if not isinstance(row.get("allow_deep", False), bool):
                 raise ScopeError("Target allow_deep must be a YAML boolean.")
+            if not isinstance(row.get("allow_public", False), bool):
+                raise ScopeError("Target allow_public must be a YAML boolean.")
             target = ScopeTarget(
                 name=row["name"],
                 url=row["url"],
                 target_type=str(row["type"]),
                 max_level=row["max_level"],
                 allow_deep=row.get("allow_deep", False),
+                allow_public=row.get("allow_public", False),
             )
         except ScopeError:
             raise
@@ -132,8 +136,8 @@ def authorize_scan(
         raise ScopeError("Scan level must be 1, 2, or 3.")
     if level > target.max_level:
         raise ScopeError(f"Level {level} exceeds {target.name}'s configured maximum level.")
-    if development_loopback_only and not target.is_development_host:
-        raise ScopeError("Development scans are restricted to localhost and loopback addresses.")
+    if development_loopback_only and not target.is_development_host and not target.allow_public:
+        raise ScopeError("Development scans are restricted to loopback unless this exact owned target has allow_public enabled in scope.yaml.")
     if target.target_type == "owned" and typed_target_confirmation.strip().lower() != target.hostname.lower():
         raise ScopeError("Type the target's domain name to confirm permission for this scan.")
     if level == 3:

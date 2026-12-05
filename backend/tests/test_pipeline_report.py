@@ -2,10 +2,63 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from vibeaudit.pipeline import scan_target
-from vibeaudit.report import render_report
+from vibeaudit.pipeline import _add_tool_results, _gemini_skip_reason, scan_target
+from vibeaudit.report import render_report, render_text_report
 from vibeaudit.scope import ScopeError
 from vibeaudit.storage import Storage
+
+
+def test_gemini_skip_reason_names_missing_configuration():
+    reason = _gemini_skip_reason(
+        {"AI_PROVIDER": "gemini", "AI_MODEL": "gemini-model", "AI_API_KEY": ""},
+        enabled=True,
+        stopped=False,
+    )
+    assert "AI_API_KEY" in reason
+    assert ".env" in reason
+
+
+def test_gemini_skip_reason_distinguishes_disabled_from_unconfigured():
+    reason = _gemini_skip_reason(
+        {"AI_PROVIDER": "gemini", "AI_MODEL": "gemini-model", "AI_API_KEY": "configured"},
+        enabled=False,
+        stopped=False,
+    )
+    assert "turned off" in reason
+    assert "not configured" not in reason
+
+
+def test_open_ssh_port_is_informational_not_a_vulnerability():
+    from vibeaudit.ai.explainer import explain_finding
+    from vibeaudit.models import Finding, ScanRun
+
+    run = ScanRun(target_name="fixture-lab", target_url="https://example.test", level=1)
+    _add_tool_results(
+        run,
+        "nmap",
+        [{"port": 22, "protocol": "tcp", "service": "ssh", "product": "OpenSSH"}],
+    )
+
+    finding = next(item for item in run.findings if item.finding_type == "open_remote_access_port")
+    assert finding.severity == "info"
+    assert "22/tcp is open" in finding.title
+    explanation = explain_finding(finding, run)
+    assert explanation["source"] == "Built-in fallback"
+    assert "does not prove a vulnerability" in explanation["why_it_matters"]
+
+    legacy = Finding(
+        run_id=run.id,
+        finding_type="open_remote_access_port",
+        title="Remote-access port 22/tcp is open.",
+        severity="critical",
+        url=run.target_url,
+        level=1,
+    )
+    run.findings = [legacy]
+    run.summary = "The scan recorded 1 findings. 1 are high or critical."
+    normalized = ScanRun.model_validate_json(run.model_dump_json())
+    assert normalized.findings[0].severity == "info"
+    assert "0 are high or critical" in normalized.summary
 
 
 def test_level_one_end_to_end_creates_findings_report_and_masked_raw(local_scope_files, weak_server, tmp_path: Path, monkeypatch):
@@ -100,3 +153,35 @@ def test_report_escapes_untrusted_finding_text(tmp_path: Path):
     assert "&lt;script&gt;" in rendered
     assert "<svg onload" not in rendered
     assert secret not in rendered
+
+
+def test_text_report_includes_gemini_attribution_and_masked_evidence():
+    from vibeaudit.models import Finding, ScanRun
+
+    run = ScanRun(
+        target_name="lab",
+        target_url="https://example.test",
+        level=1,
+        status="completed",
+    )
+    finding = Finding(
+        run_id=run.id,
+        finding_type="example",
+        tools=["fixture"],
+        title="Example finding",
+        severity="info",
+        url="https://example.test/",
+        evidence_masked="token=sk-123456789012345678901234",
+        level=1,
+    )
+    run.findings.append(finding)
+    run.ai_explanations[finding.id] = {
+        "headline": "Example explanation",
+        "source": "Gemini",
+        "what_is_wrong": "An example issue.",
+    }
+
+    rendered = render_text_report(run)
+    assert "Gemini AI generated 1 of 1 finding explanations" in rendered
+    assert "Example explanation" in rendered
+    assert "sk-123456789012345678901234" not in rendered

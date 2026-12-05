@@ -88,11 +88,109 @@ function start(label, command, args) {
   return child;
 }
 
-const demo = start("Local demo target", venvPython, [resolve(backend, "demo_server.py")]);
-await new Promise((resolvePromise) => setTimeout(resolvePromise, 400));
-if (demo.exitCode !== null) process.exit(1);
-start("FastAPI", venvPython, ["-m", "uvicorn", "vibeaudit.web.app:app", "--app-dir", resolve(backend, "src"), "--host", "127.0.0.1", "--port", "8000"]);
-start("Vite", process.execPath, [viteEntry, "--config", viteConfig, "--host", "127.0.0.1", "--port", "5173", "--strictPort"]);
+async function boundedBody(response, limit = 4096) {
+  const declared = Number(response.headers.get("content-length") || 0);
+  if (declared > limit) {
+    await response.body?.cancel();
+    return null;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let length = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function probeLocal(url, matches) {
+  try {
+    const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(1200) });
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return "occupied";
+    }
+    const body = await boundedBody(response);
+    const match = body === null ? false : matches(response, body);
+    if (match === "stale") return "stale";
+    return match ? "ready" : "occupied";
+  } catch (error) {
+    return error?.cause?.code === "ECONNREFUSED" ? "free" : "occupied";
+  }
+}
+
+const demoState = await probeLocal("http://127.0.0.1:3000/", (response, body) =>
+  response.headers.get("x-vibeaudit-demo") === "local-nginx-metrics-demo" ||
+  (response.headers.get("server") === "nginx/1.18.0" && body.includes("VibeAudit local test page"))
+);
+const apiHealthCheck = (_response, body) => {
+  try {
+    const health = JSON.parse(body);
+    if (health.status !== "ok") return false;
+    return health.api_contract === "vibeaudit-owned-scope-v3" ? true : "stale";
+  } catch {
+    return false;
+  }
+};
+const apiState = await probeLocal("http://127.0.0.1:8000/health", apiHealthCheck);
+const frontendState = await probeLocal("http://127.0.0.1:5173/", (_response, body) =>
+  body.includes('<div id="root"></div>') && body.includes("/src/main.tsx")
+);
+
+if (apiState === "stale") {
+  console.error("An older VibeAudit API is still running on port 8000. Stop the old `npm run dev` with Ctrl+C, then run `npm run dev` again.");
+  process.exit(1);
+}
+
+for (const [label, state, port] of [
+  ["Port 3000", demoState, 3000],
+  ["Port 8000", apiState, 8000],
+  ["Port 5173", frontendState, 5173],
+]) {
+  if (state === "occupied") {
+    const reason = port === 8000
+      ? "It may be an older API; close that process and retry."
+      : "No existing process was stopped; close that app and retry.";
+    console.error(`${label} is used by another local app. ${reason}`);
+    process.exit(1);
+  }
+}
+
+if (demoState === "ready") console.log("Using the VibeAudit demo already running on 127.0.0.1:3000.");
+else {
+  const demo = start("Local demo target", venvPython, [resolve(backend, "demo_server.py")]);
+  await new Promise((resolvePromise) => setTimeout(resolvePromise, 400));
+  if (demo.exitCode !== null) process.exit(1);
+}
+if (apiState === "ready") console.log("Using the FastAPI server already running on 127.0.0.1:8000.");
+else {
+  const api = start("FastAPI", venvPython, ["-m", "uvicorn", "vibeaudit.web.app:app", "--app-dir", resolve(backend, "src"), "--host", "127.0.0.1", "--port", "8000"]);
+  const deadline = Date.now() + 10000;
+  let apiReady = false;
+  while (Date.now() < deadline && api.exitCode === null) {
+    if (await probeLocal("http://127.0.0.1:8000/health", apiHealthCheck) === "ready") {
+      apiReady = true;
+      break;
+    }
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 200));
+  }
+  if (!apiReady) {
+    console.error("FastAPI did not become healthy at http://127.0.0.1:8000/health.");
+    stopAll(1);
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 1600));
+    process.exit(1);
+  }
+}
+if (frontendState === "ready") console.log("Using the VibeAudit frontend already running on 127.0.0.1:5173.");
+else start("Vite", process.execPath, [viteEntry, "--config", viteConfig, "--host", "127.0.0.1", "--port", "5173", "--strictPort"]);
 console.log("VibeAudit: http://127.0.0.1:5173");
 console.log("Local demo target: http://127.0.0.1:3000");
 console.log("SQLite database: initialized automatically by the backend in backend/data/");
