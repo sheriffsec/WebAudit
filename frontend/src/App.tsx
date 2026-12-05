@@ -6,7 +6,7 @@ type Tool = { name: string; status: string; reason?: string | null };
 type Severity = "critical" | "high" | "medium" | "low" | "info";
 type Finding = { id: string; title: string; severity: Severity; url: string; evidence_masked: string; tools: string[]; finding_type: string };
 type Explanation = { headline: string; what_is_wrong: string; why_it_matters: string; fix_steps: string[]; fix_prompt: string; minutes_to_fix: number; is_urgent: boolean; check_it_worked: string; source: string };
-type SoftwareVersion = { kind: string; product: string; detected_version: string; latest_version: string; release_track: string; checked_on: string; source_url: string; version_status: string };
+type SoftwareVersion = { kind: string; product: string; detected_version: string; latest_version: string; release_track: string; checked_on: string; source_url: string; version_status: string; older_than_upstream?: boolean; port?: number; protocol?: string };
 type VersionResearch = { kind: string; product: string; detected_version: string; status: string; summary: string; sources: Array<{ title: string; url: string }> };
 type Run = { id: string; target_name: string; target_url: string; level: number; status: string; tools: Tool[]; findings: Finding[]; observations: Array<Record<string, unknown>>; ai_explanations: Record<string, Explanation>; summary?: string; started_at: string };
 
@@ -305,12 +305,33 @@ function Report({ run, counts, onNew }: { run: Run; counts: { highCount: number;
       .filter((severity) => severityCounts[severity] > 0)
       .map((severity) => ({ value: severity, label: severity, count: severityCounts[severity] })),
   ];
+  const severityRank: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+  const sortedFindings = [...findings].sort((left, right) => severityRank[left.severity] - severityRank[right.severity]);
   const visibleFindings = severityFilter === "all"
-    ? findings
-    : findings.filter((finding) => finding.severity === severityFilter);
+    ? sortedFindings
+    : sortedFindings.filter((finding) => finding.severity === severityFilter);
+  const summaryText = findings.length === 0
+    ? run.summary || "No findings were recorded by the checks that ran."
+    : counts.highCount > 0
+      ? `${findings.length} findings recorded. ${counts.highCount} rated high or critical; review those first.`
+      : `${findings.length} findings recorded; none rated high or critical. Review the informational items and verify the evidence.`;
   const geminiExplanationCount = Object.values(run.ai_explanations || {}).filter((explanation) => explanation.source === "Gemini").length;
+  const aiNoteText = geminiExplanationCount > 0
+    ? `Gemini AI explained ${geminiExplanationCount} of ${findings.length} findings; checks determine evidence and severity.`
+    : findings.length > 0
+      ? "Gemini AI did not generate explanations; built-in guidance is shown. Checks determine evidence and severity."
+      : "No findings needed AI explanations. Scan results come from VibeAudit checks.";
   const services = run.observations?.filter((item) => item.kind === "service") || [];
   const softwareVersions = (run.observations?.filter((item) => item.kind === "software_version") || []) as unknown as SoftwareVersion[];
+  const olderVersionGroups = new Map<string, { item: SoftwareVersion; ports: Set<string> }>();
+  for (const item of softwareVersions) {
+    if (item.older_than_upstream !== true) continue;
+    const key = `${item.product}|${item.detected_version}|${item.latest_version}`;
+    const group = olderVersionGroups.get(key) || { item, ports: new Set<string>() };
+    if (item.port !== undefined && item.protocol) group.ports.add(`${item.port}/${item.protocol}`);
+    olderVersionGroups.set(key, group);
+  }
+  const olderVersions = [...olderVersionGroups.values()];
   const versionResearch = (run.observations?.filter((item) => item.kind === "version_research") || []) as unknown as VersionResearch[];
   const paths = run.observations?.filter((item) => item.kind === "path") || [];
   const subdomains = run.observations?.filter((item) => item.kind === "subdomain") || [];
@@ -319,22 +340,35 @@ function Report({ run, counts, onNew }: { run: Run; counts: { highCount: number;
     <section className="card report-overview">
       <div className="report-overview-heading">
         <div><h2>{run.target_name}</h2><p className="report-target">{run.target_url}</p></div>
-        <div className="report-state"><span>Level {run.level}</span><span className={`status-chip ${run.status}`}>{run.status}</span></div>
+        <div className="report-head-actions">
+          <div className="report-state"><span>Level {run.level}</span><span className={`status-chip ${run.status}`}>{run.status}</span></div>
+          <div className="report-actions"><button className="button primary" onClick={onNew}>Scan another target</button><a className="button secondary" href={`/api/scans/${encodeURIComponent(run.id)}/download.txt`}>Download TXT</a></div>
+        </div>
       </div>
-      <p className="report-summary">{run.summary || "Review the findings and scan details below."}</p>
-      <p className="report-ai-note">{geminiExplanationCount > 0
-        ? <>Gemini AI generated {geminiExplanationCount} of {findings.length} finding explanations. Evidence and severity come from VibeAudit scan checks.</>
-        : findings.length > 0
-          ? <>Gemini AI did not generate explanations for this report. Findings come from VibeAudit scan checks, with built-in guidance.</>
-          : <>No finding explanations were needed. Scan results come from VibeAudit checks; Gemini AI does not determine severity.</>}</p>
-      <div className="count-grid"><div className="count high"><strong>{counts.highCount}</strong><span>High / critical</span></div><div className="count medium"><strong>{counts.mediumCount}</strong><span>Medium</span></div><div className="count low"><strong>{counts.lowCount}</strong><span>Low / info</span></div></div>
+      <div className="report-overview-main">
+        <div>
+          <p className="report-summary">{summaryText}</p>
+          <p className="report-ai-note">{aiNoteText}</p>
+        </div>
+        <div className="count-grid"><div className="count high"><strong>{counts.highCount}</strong><span>High / critical</span></div><div className="count medium"><strong>{counts.mediumCount}</strong><span>Medium</span></div><div className="count low"><strong>{counts.lowCount}</strong><span>Low / info</span></div></div>
+      </div>
+      {olderVersions.length > 0 && <section className="version-notice" aria-labelledby="version-notice-title">
+        <h3 id="version-notice-title">Versions older than checked upstream releases</h3>
+        <ul className="version-notice-list">{olderVersions.map(({ item, ports }) => <li key={`${item.product}-${item.detected_version}-${item.latest_version}`}>
+          <div className="version-notice-copy">
+            <strong>{item.product} {item.detected_version}</strong>
+            <small>Upstream reference: {item.latest_version} ({item.release_track}, checked {item.checked_on}){ports.size > 0 ? ` · ports ${[...ports].join(", ")}` : ""}</small>
+          </div>
+          <a href={item.source_url} target="_blank" rel="noreferrer">Release notes</a>
+        </li>)}</ul>
+        <p>Informational comparison only: distribution backports and vendor support were not checked, so this does not confirm a vulnerability.</p>
+      </section>}
       {attentionTools.length > 0 && <div className="report-attention" aria-label="Scan notes">
         {attentionTools.map((tool) => <div className="report-attention-row" key={tool.name} role="status">
           <span className={`status-chip ${toolStatusTone(tool)}`}>{toolStatusLabel(tool)}</span>
           <div><strong>{toolDisplayName(tool.name)}</strong><p>{toolSummary(tool)}</p></div>
         </div>)}
       </div>}
-      <div className="report-actions"><button className="button primary" onClick={onNew}>Scan another target</button><a className="button secondary" href={`/api/scans/${encodeURIComponent(run.id)}/download.txt`}>Download TXT</a></div>
     </section>
 
     <section className="card report-findings">
@@ -422,11 +456,18 @@ function toolDetails(tool: Tool) {
 }
 
 function FindingCard({ finding, explanation }: { finding: Finding; explanation?: Explanation }) {
-  const title = explanation?.headline || finding.title;
+  const isVersionComparison = finding.finding_type === "tech_version_disclosure" && finding.evidence_masked.startsWith("Detected ");
+  const title = isVersionComparison ? finding.title : explanation?.headline || finding.title;
+  const whatWasFound = isVersionComparison
+    ? finding.evidence_masked
+    : explanation?.what_is_wrong || finding.title;
+  const whyItMatters = isVersionComparison
+    ? "This is an upstream version comparison, not a confirmed vulnerability. Vendor support and distribution backports were not checked."
+    : explanation?.why_it_matters || "Review the evidence and confirm whether this affects your site.";
   return <article className="finding-card">
     <div className="finding-heading"><div><span className={`severity ${finding.severity}`}>{finding.severity}</span><h3>{title}</h3></div><span className="source-label">{explanation?.source || finding.tools.join(", ")}</span></div>
-    <p><strong>What we found:</strong> {explanation?.what_is_wrong || finding.title}</p>
-    <p><strong>Why it matters:</strong> {explanation?.why_it_matters || "Review the evidence and confirm whether this affects your site."}</p>
+    <p><strong>{isVersionComparison ? "Version comparison:" : "What we found:"}</strong> {whatWasFound}</p>
+    <p><strong>Why it matters:</strong> {whyItMatters}</p>
     <details className="finding-more">
       <summary>Evidence and repair steps</summary>
       <div className="finding-more-content">
