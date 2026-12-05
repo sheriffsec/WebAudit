@@ -6,7 +6,7 @@ defaults:
 
 tool_timeouts:
   whatweb: 30
-  nmap: 60
+  nmap: 75
   subfinder: 30
   ffuf: 45
   nikto: 120

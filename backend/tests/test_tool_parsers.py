@@ -3,6 +3,7 @@ from pathlib import Path
 from vibeaudit.scope import ScopeTarget
 from vibeaudit.models import ScanRun
 from vibeaudit.pipeline import _add_tool_results
+from vibeaudit.settings import load_settings
 from vibeaudit.tools.ffuf import Ffuf
 from vibeaudit.tools.nikto import Nikto
 from vibeaudit.tools.nmap import Nmap
@@ -20,6 +21,12 @@ def test_nmap_parses_open_ports_and_versions_only():
     assert records[0]["version"] == "1.24.0"
     assert "--version-light" in Nmap().build_command(LAB, Path("unused"), 60)
     assert "-oX" in Nmap().build_command(LAB, Path("unused"), 60)
+
+
+def test_nmap_runner_timeout_allows_its_host_timeout_to_finish():
+    args = Nmap().build_command(LAB, Path("unused"), 60)
+    host_timeout = int(args[args.index("--host-timeout") + 1].removesuffix("s"))
+    assert load_settings()["tool_timeouts"]["nmap"] > host_timeout
 
 
 def test_subfinder_jsonl_parser():
