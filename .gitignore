@@ -1,0 +1,31 @@
+# Local secrets and configuration
+.env
+.env.*
+!.env.example
+
+# JavaScript build output
+node_modules/
+frontend/dist/
+dist/
+
+# Python environment and generated data
+backend/.venv/
+backend/data/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Local tool output and editor files
+*.log
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+.vscode/
+.idea/
+.DS_Store
+.impeccable/
+
+# Never publish agent instruction files
+AGENTS.md
+**/AGENTS.md

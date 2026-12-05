@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VibeAudit report — {{ run.target_name }}</title>
+  <style>
+    :root{color-scheme:light;--ink:#202633;--muted:#596273;--line:#e0e5ed;--blue:#355fe8;--red:#a32a36;--amber:#8a5900;--green:#176b4e;--bg:#f7f8fa}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+    main{max-width:960px;margin:0 auto;padding:32px 22px 60px}header,.panel,.finding{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;margin:14px 0}
+    h1,h2,h3{line-height:1.25;margin-top:0}h1{font-size:2rem}h2{font-size:1.35rem}.muted{color:var(--muted)}.badge{display:inline-block;border-radius:999px;padding:3px 10px;font-size:.8rem;font-weight:750;text-transform:uppercase;background:#eef0f4;color:#4d596a}
+    .critical,.high{color:var(--red);background:#ffeaec}.medium{color:var(--amber);background:#fff1d0}.low{color:var(--green);background:#e7f5ef}.evidence,.prompt{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#f5f7fa;border:1px solid var(--line);border-radius:8px;font:14px/1.5 ui-monospace,monospace}
+    table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:9px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{color:var(--muted);font-size:.8rem;text-transform:uppercase}
+    @media print{body{background:white;font-size:12pt}main{max-width:none;padding:0}.panel,.finding,header{break-inside:avoid}}
+  </style>
+</head>
+<body><main>
+  <header>
+    <h1>VibeAudit security report</h1>
+    <p><strong>Site:</strong> {{ run.target_name }} · <strong>Target:</strong> {{ run.target_url }}</p>
+    <p><strong>Scan:</strong> Level {{ run.level }} · {{ run.status }} · {{ run.started_at }}</p>
+    <p>{{ run.summary or "Review the findings and tool results below." }}</p>
+    <p class="muted">A clean report does not prove a site is safe. Version banners alone do not prove software is outdated.</p>
+  </header>
+
+  <section class="panel"><h2>Tool results</h2>
+    <table><thead><tr><th>Tool</th><th>Status</th><th>Note</th></tr></thead><tbody>
+    {% for tool in run.tools %}<tr><td>{{ tool.name }}</td><td>{{ tool.status }}</td><td>{{ tool.reason or "" }}</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+
+  {% set services = run.observations|selectattr("kind", "equalto", "service")|list %}
+  {% if services %}<section class="panel"><h2>Open ports and services</h2><p class="muted">Version support status is not verified unless a tool explicitly reported it.</p>
+    <table><thead><tr><th>Port</th><th>Service</th><th>Product / version</th><th>Version status</th></tr></thead><tbody>
+    {% for service in services %}<tr><td>{{ service.port }}/{{ service.protocol }}</td><td>{{ service.service }}</td><td>{{ service.product }} {{ service.version }}</td><td>{{ service.version_status }}</td></tr>{% endfor %}
+    </tbody></table>
+  </section>{% endif %}
+
+  {% set versions = run.observations|selectattr("kind", "equalto", "software_version")|list %}
+  {% if versions %}<section class="panel"><h2>Software version checks</h2>
+    {% for item in versions %}<p><strong>{{ item.product }} {{ item.detected_version }}</strong> — {{ item.version_status }}
+      {% if item.source_url %}<a href="{{ item.source_url }}" rel="noopener noreferrer">Official release information</a>{% endif %}
+    </p>{% endfor %}
+    <p class="muted">An upstream version comparison does not prove a vulnerability. Linux distributions may backport security fixes; check the exact installed package with its vendor.</p>
+  </section>{% endif %}
+
+  {% set research = run.observations|selectattr("kind", "equalto", "version_research")|list %}
+  {% if research %}<section class="panel"><h2>Known vulnerability research</h2>
+    <p class="muted">Gemini searched public security sources. These are research leads, not proof that this site is vulnerable. Verify the exact package and configuration with its vendor.</p>
+    {% for item in research %}<article class="finding">
+      <h3>{{ item.product }} {{ item.detected_version }}</h3><p>{{ item.summary }}</p>
+      {% if item.sources %}<ul>{% for source in item.sources %}<li><a href="{{ source.url }}" rel="noopener noreferrer">{{ source.title }}</a></li>{% endfor %}</ul>{% endif %}
+    </article>{% endfor %}
+  </section>{% endif %}
+
+  {% set paths = run.observations|selectattr("kind", "equalto", "path")|list %}
+  {% if paths %}<section class="panel"><h2>Paths that responded</h2><p class="muted">A response does not by itself prove a path is sensitive or vulnerable.</p>
+    <table><thead><tr><th>Path</th><th>Status</th><th>Note</th></tr></thead><tbody>
+    {% for item in paths %}<tr><td>{{ item.path }}</td><td>{{ item.status }}</td><td>{{ item.note }}</td></tr>{% endfor %}
+    </tbody></table>
+  </section>{% endif %}
+
+  {% set subdomains = run.observations|selectattr("kind", "equalto", "subdomain")|list %}
+  {% if subdomains %}<section class="panel"><h2>Subdomains — information only</h2><ul>{% for item in subdomains %}<li>{{ item.hostname }} · {{ item.note }}</li>{% endfor %}</ul></section>{% endif %}
+
+  <section><h2>Findings ({{ run.findings|length }})</h2>
+    {% for finding in run.findings %}{% set explanation = run.ai_explanations.get(finding.id, {}) %}
+    <article class="finding">
+      <p><span class="badge {{ finding.severity }}">{{ finding.severity }}</span> <strong>{{ explanation.headline or finding.title }}</strong></p>
+      <p><strong>What we found:</strong> {{ explanation.what_is_wrong or finding.title }}</p>
+      <p><strong>Why it matters:</strong> {{ explanation.why_it_matters or "Review the evidence and confirm whether this affects your site." }}</p>
+      {% if explanation.fix_steps %}<h3>How to fix it</h3><ol>{% for step in explanation.fix_steps %}<li>{{ step }}</li>{% endfor %}</ol>
+      <p><strong>Fix prompt:</strong></p><pre class="prompt">{{ explanation.fix_prompt }}</pre>
+      <p class="muted">About {{ explanation.minutes_to_fix }} minutes · Check: {{ explanation.check_it_worked }} · Explanation: {{ explanation.source }}</p>{% endif %}
+      <details><summary>Technical details</summary><p><strong>URL:</strong> {{ finding.url }} · <strong>Tools:</strong> {{ finding.tools|join(", ") }}</p>
+        <p><strong>CWE:</strong> {{ finding.cwe or "Not mapped" }} · <strong>OWASP:</strong> {{ finding.owasp_2025 or "Not mapped" }} · <strong>ATT&amp;CK:</strong> {{ finding.attack_techniques|join(", ") or "Not mapped" }}</p>
+        {% if finding.evidence_masked %}<pre class="evidence">{{ finding.evidence_masked }}</pre>{% endif %}</details>
+    </article>
+    {% else %}<p>No findings were reported by the checks that ran.</p>{% endfor %}
+  </section>
+
+  <section class="panel"><h2>What was not tested</h2><ul>
+    {% for tool in run.tools if tool.status == "skipped" %}<li>{{ tool.name }}: {{ tool.reason or "skipped" }}</li>{% endfor %}
+    <li>Business logic, authenticated access control, social engineering, denial of service, and source-code review.</li>
+    <li>Third-party services and any host outside the configured target.</li>
+  </ul><p><strong>A clean report does not prove a site is safe.</strong></p></section>
+</main></body></html>

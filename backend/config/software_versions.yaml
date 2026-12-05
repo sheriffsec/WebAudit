@@ -1,0 +1,14 @@
+# Upstream release baselines checked on 2026-12-05. These are comparison hints,
+# not proof that a vendor package is vulnerable or unsupported.
+checked_on: "2026-12-05"
+products:
+  openssh:
+    display_name: OpenSSH
+    latest_version: "10.6p2"
+    release_track: Portable upstream
+    source_url: https://www.openssh.org/releasenotes.html
+  nginx:
+    display_name: NGINX
+    latest_version: "1.30.8"
+    release_track: Stable upstream
+    source_url: https://nginx.org/en/download.html

@@ -1,0 +1,22 @@
+# Verify these mappings at attack.mitre.org.
+exposed_env_file:
+  id: T1552.001
+  name: Credentials In Files
+hardcoded_secret_in_js:
+  id: T1552.001
+  name: Credentials In Files
+exposed_git_folder:
+  id: T1213.003
+  name: Code Repositories
+known_app_vulnerability:
+  id: T1190
+  name: Exploit Public-Facing Application
+open_remote_access_port:
+  id: T1133
+  name: External Remote Services
+default_credentials:
+  id: T1078.001
+  name: Default Accounts
+tech_version_disclosure:
+  id: T1592.002
+  name: 'Gather Victim Host Information: Software'

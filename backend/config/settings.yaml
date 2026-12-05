@@ -1,0 +1,37 @@
+defaults:
+  request_timeout_seconds: 8
+  tool_timeout_seconds: 30
+  max_output_bytes: 2097152
+  requests_per_second: 1
+
+tool_timeouts:
+  whatweb: 30
+  nmap: 60
+  subfinder: 30
+  ffuf: 45
+  nikto: 120
+
+levels:
+  1:
+    - python-checks
+    - whatweb
+  2:
+    - nmap
+    - subfinder
+    - python-checks
+    - ffuf
+    - nikto
+    - gemini
+  3:
+    - not-implemented
+
+finding_ease:
+  exposed_env_file: 1
+  exposed_git_folder: 1
+  hardcoded_secret_in_js: 2
+  missing_csp: 2
+  missing_hsts: 2
+  missing_frame_protection: 2
+  missing_x_content_type_options: 1
+  missing_referrer_policy: 1
+  missing_permissions_policy: 1

@@ -1,0 +1,2 @@
+{"input":{"FUZZ":"admin"},"status":200,"length":1834}
+{"input":{"FUZZ":"backup.zip"},"status":403,"length":82}
